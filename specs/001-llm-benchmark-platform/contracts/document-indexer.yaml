@@ -1,0 +1,402 @@
+openapi: 3.1.0
+info:
+  title: Document Indexer API
+  description: |
+    Document Indexer service handles document upload, chunking, and indexing.
+    Processes documents into semantic chunks and generates embeddings for vector search.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8083
+    description: Local development
+
+tags:
+  - name: Documents
+    description: Document management operations
+  - name: Indexing
+    description: Document indexing operations
+  - name: Health
+    description: Health check endpoints
+
+paths:
+  /api/v1/documents:
+    post:
+      summary: Upload and index a document
+      description: |
+        Upload a document for indexing. The document will be chunked into
+        semantic fragments and embeddings will be generated.
+      operationId: uploadDocument
+      tags:
+        - Documents
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+                - user_id
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: The document file to upload
+                user_id:
+                  type: string
+                  description: User ID owning this document
+                title:
+                  type: string
+                  description: Document title (optional, defaults to filename)
+                metadata:
+                  type: string
+                  description: JSON-encoded metadata object
+      responses:
+        '202':
+          description: Document accepted for indexing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentUploadResponse'
+        '400':
+          description: Invalid request (unsupported format, too large)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: Document too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      summary: List documents
+      description: List documents for a user
+      operationId: listDocuments
+      tags:
+        - Documents
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: List of documents
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentListResponse'
+
+  /api/v1/documents/{document_id}:
+    get:
+      summary: Get document details
+      operationId: getDocument
+      tags:
+        - Documents
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Document details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentResponse'
+        '404':
+          description: Document not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    delete:
+      summary: Delete a document
+      description: Soft delete a document and its chunks
+      operationId: deleteDocument
+      tags:
+        - Documents
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Document deleted
+        '404':
+          description: Document not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/documents/{document_id}/status:
+    get:
+      summary: Get indexing status
+      description: Check the indexing status of a document
+      operationId: getIndexingStatus
+      tags:
+        - Indexing
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Indexing status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexingStatusResponse'
+
+  /api/v1/documents/{document_id}/chunks:
+    get:
+      summary: Get document chunks
+      description: Retrieve chunks for a document
+      operationId: getDocumentChunks
+      tags:
+        - Documents
+      parameters:
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Document chunks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChunkListResponse'
+
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  parameters:
+    CorrelationID:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    DocumentUploadResponse:
+      type: object
+      required:
+        - document_id
+        - status
+      properties:
+        document_id:
+          type: string
+          format: uuid
+          example: "660e8400-e29b-41d4-a716-446655440001"
+        status:
+          type: string
+          enum:
+            - pending
+            - in_progress
+          example: "pending"
+        message:
+          type: string
+          example: "Document accepted for indexing"
+
+    DocumentResponse:
+      type: object
+      required:
+        - document_id
+        - user_id
+        - title
+        - indexing_status
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+        title:
+          type: string
+        file_name:
+          type: string
+        file_size_bytes:
+          type: integer
+        mime_type:
+          type: string
+        uploaded_at:
+          type: string
+          format: date-time
+        indexing_status:
+          type: string
+          enum:
+            - pending
+            - in_progress
+            - completed
+            - failed
+        indexing_error:
+          type: string
+          description: Error message if indexing failed
+        indexed_at:
+          type: string
+          format: date-time
+        chunk_count:
+          type: integer
+          description: Number of chunks created
+        metadata:
+          type: object
+          additionalProperties: true
+
+    DocumentListResponse:
+      type: object
+      required:
+        - documents
+        - total
+      properties:
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentResponse'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    IndexingStatusResponse:
+      type: object
+      required:
+        - document_id
+        - status
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - pending
+            - in_progress
+            - completed
+            - failed
+        progress_percentage:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 75
+        chunks_processed:
+          type: integer
+          example: 15
+        total_chunks:
+          type: integer
+          example: 20
+        error_message:
+          type: string
+
+    ChunkListResponse:
+      type: object
+      required:
+        - chunks
+      properties:
+        chunks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChunkResponse'
+
+    ChunkResponse:
+      type: object
+      required:
+        - chunk_id
+        - chunk_index
+        - chunk_text
+        - token_count
+      properties:
+        chunk_id:
+          type: string
+          format: uuid
+        chunk_index:
+          type: integer
+          description: Position in document
+        chunk_text:
+          type: string
+        token_count:
+          type: integer
+        start_char_offset:
+          type: integer
+        end_char_offset:
+          type: integer
+        qdrant_synced:
+          type: boolean
+          description: Whether chunk is synced to Qdrant
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - degraded
+            - unhealthy
+        database_connected:
+          type: boolean
+        qdrant_connected:
+          type: boolean
+        embedding_service_available:
+          type: boolean

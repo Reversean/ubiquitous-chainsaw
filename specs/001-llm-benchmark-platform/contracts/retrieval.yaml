@@ -1,0 +1,205 @@
+openapi: 3.1.0
+info:
+  title: Retrieval Service API
+  description: |
+    Retrieval Service performs semantic search over document chunks using
+    vector embeddings. Returns most relevant chunks for RAG context.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8084
+    description: Local development
+
+tags:
+  - name: Search
+    description: Semantic search operations
+  - name: Health
+    description: Health check endpoints
+
+paths:
+  /api/v1/search:
+    post:
+      summary: Search for relevant chunks
+      description: |
+        Perform semantic search over document chunks using vector similarity.
+        Returns top-N most relevant chunks based on cosine similarity.
+      operationId: searchChunks
+      tags:
+        - Search
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  parameters:
+    CorrelationID:
+      name: X-Correlation-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    SearchRequest:
+      type: object
+      required:
+        - query
+        - user_id
+      properties:
+        query:
+          type: string
+          description: The search query text
+          minLength: 1
+          maxLength: 10000
+          example: "What is the dress code policy?"
+        user_id:
+          type: string
+          description: User ID to filter documents
+          example: "user123"
+        document_ids:
+          type: array
+          description: Specific documents to search within (optional)
+          items:
+            type: string
+            format: uuid
+          maxItems: 10
+        top_k:
+          type: integer
+          description: Number of top results to return
+          minimum: 1
+          maximum: 20
+          default: 5
+          example: 5
+        similarity_threshold:
+          type: number
+          format: float
+          description: Minimum cosine similarity score (0-1)
+          minimum: 0
+          maximum: 1
+          default: 0.7
+          example: 0.7
+
+    SearchResponse:
+      type: object
+      required:
+        - results
+        - query_time_ms
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchResult'
+          description: Ranked search results
+        query_time_ms:
+          type: integer
+          description: Time taken for search in milliseconds
+          example: 42
+        total_results:
+          type: integer
+          description: Total results before limiting by top_k
+          example: 15
+        no_results_above_threshold:
+          type: boolean
+          description: True if no results met similarity threshold
+          example: false
+
+    SearchResult:
+      type: object
+      required:
+        - chunk_id
+        - document_id
+        - chunk_text
+        - similarity_score
+      properties:
+        chunk_id:
+          type: string
+          format: uuid
+          example: "990e8400-e29b-41d4-a716-446655440004"
+        document_id:
+          type: string
+          format: uuid
+          example: "660e8400-e29b-41d4-a716-446655440001"
+        document_title:
+          type: string
+          example: "Company Handbook"
+        chunk_index:
+          type: integer
+          description: Position of chunk in document
+          example: 3
+        chunk_text:
+          type: string
+          description: The text content of the chunk
+          example: "Employees are expected to maintain business casual attire..."
+        similarity_score:
+          type: number
+          format: float
+          description: Cosine similarity score (0-1, higher is more similar)
+          minimum: 0
+          maximum: 1
+          example: 0.87
+        token_count:
+          type: integer
+          description: Number of tokens in chunk
+          example: 145
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          example: "search_failed"
+        message:
+          type: string
+          example: "Vector database unavailable"
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - degraded
+            - unhealthy
+        qdrant_connected:
+          type: boolean
+        embedding_service_available:
+          type: boolean

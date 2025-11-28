@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: Router API
+  description: |
+    Router service determines the processing path for queries.
+    Routes requests to appropriate services based on query type and requirements.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8085
+    description: Local development
+
+tags:
+  - name: Routing
+    description: Query routing operations
+  - name: Health
+    description: Health check endpoints
+
+paths:
+  /api/v1/route:
+    post:
+      summary: Route a query
+      description: |
+        Determine the processing path for a query and execute it.
+        Coordinates calls to LLM Interface, Retrieval Service, and other services.
+      operationId: routeQuery
+      tags:
+        - Routing
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RouteRequest'
+      responses:
+        '200':
+          description: Query processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Processing error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  parameters:
+    CorrelationID:
+      name: X-Correlation-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    RouteRequest:
+      type: object
+      required:
+        - query
+        - user_id
+        - query_type
+      properties:
+        query:
+          type: string
+          description: The user's query text
+          example: "What is our vacation policy?"
+        user_id:
+          type: string
+          example: "user123"
+        query_type:
+          type: string
+          enum:
+            - simple
+            - rag
+            - workflow
+          description: Type of query processing required
+          example: "rag"
+        document_ids:
+          type: array
+          description: Documents for RAG context (if query_type = rag)
+          items:
+            type: string
+            format: uuid
+        workflow_id:
+          type: string
+          format: uuid
+          description: Workflow to execute (if query_type = workflow)
+        context:
+          type: object
+          description: Additional context for processing
+          additionalProperties: true
+
+    RouteResponse:
+      type: object
+      required:
+        - response_text
+        - processing_steps
+      properties:
+        response_text:
+          type: string
+          description: The final response text
+          example: "According to the handbook, employees receive..."
+        processing_steps:
+          type: array
+          description: Steps executed during processing
+          items:
+            $ref: '#/components/schemas/ProcessingStep'
+        sources:
+          type: array
+          description: Source documents (if RAG was used)
+          items:
+            $ref: '#/components/schemas/SourceDocument'
+        total_time_ms:
+          type: integer
+          description: Total processing time
+          example: 1850
+
+    ProcessingStep:
+      type: object
+      required:
+        - step
+        - service
+        - status
+      properties:
+        step:
+          type: string
+          description: Step name
+          example: "retrieval"
+        service:
+          type: string
+          description: Service that handled this step
+          example: "retrieval-service"
+        status:
+          type: string
+          enum:
+            - completed
+            - failed
+            - skipped
+          example: "completed"
+        duration_ms:
+          type: integer
+          example: 45
+        metadata:
+          type: object
+          additionalProperties: true
+
+    SourceDocument:
+      type: object
+      required:
+        - document_id
+        - title
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        chunk_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        relevance_score:
+          type: number
+          format: float
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        failed_step:
+          type: string
+          description: Which processing step failed
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - degraded
+            - unhealthy
+        dependencies:
+          type: object
+          description: Status of dependent services
+          additionalProperties:
+            type: string

@@ -1,0 +1,357 @@
+openapi: 3.1.0
+info:
+  title: Gateway API
+  description: |
+    Gateway service accepts user requests, performs initial validation,
+    and routes them to appropriate services for processing.
+  version: 1.0.0
+  contact:
+    name: LLM Platform Team
+
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+tags:
+  - name: Query
+    description: User query operations
+  - name: Health
+    description: Health check endpoints
+
+paths:
+  /api/v1/query:
+    post:
+      summary: Submit a query
+      description: |
+        Submit a text query for processing. Supports simple queries,
+        RAG queries with documents, and multi-step workflows.
+      operationId: submitQuery
+      tags:
+        - Query
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryRequest'
+            examples:
+              simple_query:
+                summary: Simple query without documents
+                value:
+                  query: "Explain how electric cars work"
+                  user_id: "user123"
+                  session_id: "550e8400-e29b-41d4-a716-446655440000"
+              rag_query:
+                summary: Query with document context
+                value:
+                  query: "What is our dress code policy?"
+                  user_id: "user123"
+                  session_id: "550e8400-e29b-41d4-a716-446655440000"
+                  document_ids:
+                    - "660e8400-e29b-41d4-a716-446655440001"
+      responses:
+        '200':
+          description: Query accepted and processed
+          headers:
+            X-Correlation-ID:
+              description: Correlation ID for end-to-end tracing
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/query/stream:
+    post:
+      summary: Submit a query with streaming response
+      description: |
+        Submit a query and receive the response as a stream (Server-Sent Events).
+        Enables progressive display of LLM-generated text.
+      operationId: submitQueryStream
+      tags:
+        - Query
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryRequest'
+      responses:
+        '200':
+          description: Streaming response
+          headers:
+            X-Correlation-ID:
+              description: Correlation ID for end-to-end tracing
+              schema:
+                type: string
+                format: uuid
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Server-Sent Events stream with chunks of response text
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/query/{correlation_id}/status:
+    get:
+      summary: Get query processing status
+      description: Check the status of a query by correlation ID
+      operationId: getQueryStatus
+      tags:
+        - Query
+      parameters:
+        - name: correlation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Query status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryStatusResponse'
+        '404':
+          description: Query not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /health:
+    get:
+      summary: Health check
+      description: Check if the service is healthy
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  schemas:
+    QueryRequest:
+      type: object
+      required:
+        - query
+        - user_id
+      properties:
+        query:
+          type: string
+          description: The user's text query
+          minLength: 1
+          maxLength: 10000
+          example: "Explain how electric cars work"
+        user_id:
+          type: string
+          description: Unique identifier for the user
+          minLength: 1
+          maxLength: 255
+          example: "user123"
+        session_id:
+          type: string
+          format: uuid
+          description: Session ID to maintain conversation context (optional)
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        document_ids:
+          type: array
+          description: List of document IDs to use for RAG context (optional)
+          items:
+            type: string
+            format: uuid
+          maxItems: 10
+          example:
+            - "660e8400-e29b-41d4-a716-446655440001"
+        workflow_id:
+          type: string
+          format: uuid
+          description: Workflow ID for multi-step processing (optional)
+          example: "aa0e8400-e29b-41d4-a716-446655440005"
+        metadata:
+          type: object
+          description: Additional metadata for the query
+          additionalProperties: true
+          example:
+            source: "web_ui"
+            language: "en"
+
+    QueryResponse:
+      type: object
+      required:
+        - correlation_id
+        - response_text
+        - status
+      properties:
+        correlation_id:
+          type: string
+          format: uuid
+          description: Correlation ID for end-to-end tracing
+          example: "880e8400-e29b-41d4-a716-446655440003"
+        response_text:
+          type: string
+          description: The generated response text
+          example: "Electric cars work by using electric motors..."
+        status:
+          type: string
+          enum:
+            - completed
+            - failed
+            - timeout
+          description: Status of the query processing
+          example: "completed"
+        sources:
+          type: array
+          description: Source documents used for RAG (if applicable)
+          items:
+            $ref: '#/components/schemas/SourceDocument'
+        processing_time_ms:
+          type: integer
+          description: Total processing time in milliseconds
+          example: 2341
+        metadata:
+          type: object
+          description: Additional response metadata
+          additionalProperties: true
+
+    QueryStatusResponse:
+      type: object
+      required:
+        - correlation_id
+        - status
+      properties:
+        correlation_id:
+          type: string
+          format: uuid
+          example: "880e8400-e29b-41d4-a716-446655440003"
+        status:
+          type: string
+          enum:
+            - pending
+            - processing
+            - completed
+            - failed
+            - timeout
+          example: "processing"
+        current_step:
+          type: string
+          description: Current processing step (for workflows)
+          example: "Analyzing customer data"
+        progress_percentage:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Progress percentage (for workflows/batch jobs)
+          example: 45
+        estimated_completion_ms:
+          type: integer
+          description: Estimated time to completion in milliseconds
+          example: 3000
+
+    SourceDocument:
+      type: object
+      required:
+        - document_id
+        - title
+      properties:
+        document_id:
+          type: string
+          format: uuid
+          example: "660e8400-e29b-41d4-a716-446655440001"
+        title:
+          type: string
+          example: "Company Handbook"
+        chunk_ids:
+          type: array
+          description: Specific chunks used from this document
+          items:
+            type: string
+            format: uuid
+          example:
+            - "990e8400-e29b-41d4-a716-446655440004"
+        relevance_score:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          description: Relevance score (cosine similarity)
+          example: 0.87
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          description: Error type
+          example: "validation_error"
+        message:
+          type: string
+          description: Human-readable error message
+          example: "Query text cannot be empty"
+        correlation_id:
+          type: string
+          format: uuid
+          description: Correlation ID (if available)
+        details:
+          type: object
+          description: Additional error details
+          additionalProperties: true
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - degraded
+            - unhealthy
+          example: "healthy"
+        version:
+          type: string
+          example: "1.0.0"
+        dependencies:
+          type: object
+          description: Status of dependent services
+          additionalProperties:
+            type: string
+          example:
+            intent_analyzer: "healthy"
+            llm_interface: "healthy"
+            session_manager: "healthy"

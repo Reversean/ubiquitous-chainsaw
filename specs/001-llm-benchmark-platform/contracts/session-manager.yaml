@@ -1,0 +1,440 @@
+openapi: 3.1.0
+info:
+  title: Session Manager API
+  description: |
+    Session Manager service manages user sessions and conversation history.
+    Stores and retrieves session context and query/response history.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8082
+    description: Local development
+
+tags:
+  - name: Sessions
+    description: Session management operations
+  - name: History
+    description: Session history operations
+  - name: Health
+    description: Health check endpoints
+
+paths:
+  /api/v1/sessions:
+    post:
+      summary: Create a new session
+      description: Create a new session for a user
+      operationId: createSession
+      tags:
+        - Sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSessionRequest'
+      responses:
+        '201':
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+
+  /api/v1/sessions/{session_id}:
+    get:
+      summary: Get session details
+      operationId: getSession
+      tags:
+        - Sessions
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Session details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '404':
+          description: Session not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    patch:
+      summary: Update session
+      description: Update session metadata or active documents
+      operationId: updateSession
+      tags:
+        - Sessions
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSessionRequest'
+      responses:
+        '200':
+          description: Session updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+
+  /api/v1/sessions/{session_id}/history:
+    post:
+      summary: Add history entry
+      description: Add a query/response pair to session history
+      operationId: addHistoryEntry
+      tags:
+        - History
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/CorrelationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistoryEntry'
+      responses:
+        '201':
+          description: History entry added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryEntry'
+
+    get:
+      summary: Get session history
+      description: Retrieve conversation history for a session
+      operationId: getSessionHistory
+      tags:
+        - History
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Session history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryListResponse'
+
+  /api/v1/sessions/{session_id}/history/{correlation_id}:
+    get:
+      summary: Get specific history entry
+      operationId: getHistoryEntry
+      tags:
+        - History
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: correlation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: History entry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryEntry'
+        '404':
+          description: History entry not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    patch:
+      summary: Update history entry
+      description: Update response for a history entry (e.g., when async processing completes)
+      operationId: updateHistoryEntry
+      tags:
+        - History
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: correlation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateHistoryRequest'
+      responses:
+        '200':
+          description: History entry updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryEntry'
+
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  parameters:
+    CorrelationID:
+      name: X-Correlation-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    CreateSessionRequest:
+      type: object
+      required:
+        - user_id
+      properties:
+        user_id:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: "user123"
+        active_document_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 10
+        metadata:
+          type: object
+          additionalProperties: true
+
+    SessionResponse:
+      type: object
+      required:
+        - session_id
+        - user_id
+        - created_at
+        - updated_at
+      properties:
+        session_id:
+          type: string
+          format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        user_id:
+          type: string
+          example: "user123"
+        created_at:
+          type: string
+          format: date-time
+          example: "2025-11-28T10:30:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2025-11-28T10:35:00Z"
+        expires_at:
+          type: string
+          format: date-time
+          example: "2025-11-29T10:30:00Z"
+        active_document_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        metadata:
+          type: object
+          additionalProperties: true
+
+    UpdateSessionRequest:
+      type: object
+      properties:
+        active_document_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        metadata:
+          type: object
+          additionalProperties: true
+
+    HistoryEntry:
+      type: object
+      required:
+        - correlation_id
+        - request_text
+        - request_timestamp
+        - response_status
+      properties:
+        correlation_id:
+          type: string
+          format: uuid
+          example: "880e8400-e29b-41d4-a716-446655440003"
+        request_text:
+          type: string
+          example: "What is the dress code policy?"
+        request_timestamp:
+          type: string
+          format: date-time
+          example: "2025-11-28T10:30:00Z"
+        request_metadata:
+          type: object
+          additionalProperties: true
+        response_text:
+          type: string
+          example: "According to the handbook..."
+        response_timestamp:
+          type: string
+          format: date-time
+          example: "2025-11-28T10:30:02Z"
+        response_status:
+          type: string
+          enum:
+            - pending
+            - completed
+            - failed
+            - timeout
+          example: "completed"
+        response_metadata:
+          type: object
+          additionalProperties: true
+        source_document_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        source_chunk_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    UpdateHistoryRequest:
+      type: object
+      properties:
+        response_text:
+          type: string
+        response_status:
+          type: string
+          enum:
+            - pending
+            - completed
+            - failed
+            - timeout
+        response_metadata:
+          type: object
+          additionalProperties: true
+        source_document_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        source_chunk_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    HistoryListResponse:
+      type: object
+      required:
+        - entries
+        - total
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryEntry'
+        total:
+          type: integer
+          description: Total number of history entries
+          example: 42
+        limit:
+          type: integer
+          example: 20
+        offset:
+          type: integer
+          example: 0
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - degraded
+            - unhealthy
+        database_connected:
+          type: boolean

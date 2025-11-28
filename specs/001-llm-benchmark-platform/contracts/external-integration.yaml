@@ -1,0 +1,231 @@
+openapi: 3.1.0
+info:
+  title: External Integration API
+  description: |
+    External Integration service handles calls to external APIs and services.
+    Provides a unified interface for workflow states to interact with external systems.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8087
+    description: Local development
+
+tags:
+  - name: Integration
+    description: External service integration operations
+  - name: Health
+    description: Health check endpoints
+
+paths:
+  /api/v1/external/call:
+    post:
+      summary: Call an external API
+      description: |
+        Make an HTTP call to an external API endpoint with retry logic and
+        circuit breaker protection.
+      operationId: callExternalAPI
+      tags:
+        - Integration
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalCallRequest'
+      responses:
+        '200':
+          description: External call successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalCallResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: External service error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Circuit breaker open
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  parameters:
+    CorrelationID:
+      name: X-Correlation-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    ExternalCallRequest:
+      type: object
+      required:
+        - url
+        - method
+      properties:
+        url:
+          type: string
+          format: uri
+          description: The external API endpoint URL
+          example: "https://api.example.com/customers/12345/orders"
+        method:
+          type: string
+          enum:
+            - GET
+            - POST
+            - PUT
+            - PATCH
+            - DELETE
+          example: "GET"
+        headers:
+          type: object
+          description: HTTP headers to send
+          additionalProperties:
+            type: string
+          example:
+            Authorization: "Bearer token123"
+            Content-Type: "application/json"
+        body:
+          type: object
+          description: Request body (for POST/PUT/PATCH)
+          additionalProperties: true
+        timeout_ms:
+          type: integer
+          description: Request timeout in milliseconds
+          minimum: 100
+          maximum: 30000
+          default: 5000
+          example: 5000
+        retry_config:
+          $ref: '#/components/schemas/RetryConfig'
+
+    RetryConfig:
+      type: object
+      properties:
+        max_retries:
+          type: integer
+          minimum: 0
+          maximum: 5
+          default: 3
+          description: Maximum number of retry attempts
+        retry_delay_ms:
+          type: integer
+          minimum: 100
+          maximum: 10000
+          default: 1000
+          description: Initial retry delay (exponential backoff)
+        retry_on_status_codes:
+          type: array
+          items:
+            type: integer
+          description: HTTP status codes that trigger retry
+          example: [429, 500, 502, 503, 504]
+
+    ExternalCallResponse:
+      type: object
+      required:
+        - status_code
+        - success
+      properties:
+        status_code:
+          type: integer
+          description: HTTP status code from external service
+          example: 200
+        success:
+          type: boolean
+          description: Whether the call was successful
+          example: true
+        headers:
+          type: object
+          description: Response headers
+          additionalProperties:
+            type: string
+        body:
+          type: object
+          description: Response body
+          additionalProperties: true
+          example:
+            orders:
+              - id: "order1"
+                total: 99.99
+              - id: "order2"
+                total: 149.99
+        response_time_ms:
+          type: integer
+          description: Time taken for the external call
+          example: 342
+        retries:
+          type: integer
+          description: Number of retries performed
+          example: 0
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          example: "external_service_unavailable"
+        message:
+          type: string
+          example: "Failed to connect to external service after 3 retries"
+        status_code:
+          type: integer
+          description: HTTP status code from failed external call
+        retry_after_ms:
+          type: integer
+          description: Suggested retry delay
+        circuit_breaker_state:
+          type: string
+          enum:
+            - closed
+            - open
+            - half_open
+          description: Current circuit breaker state for this endpoint
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - degraded
+            - unhealthy
+        circuit_breakers:
+          type: object
+          description: Status of circuit breakers for tracked endpoints
+          additionalProperties:
+            type: string

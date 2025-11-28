@@ -1,0 +1,281 @@
+openapi: 3.1.0
+info:
+  title: Cache Service API
+  description: |
+    Cache Service provides in-memory caching for frequently accessed data
+    such as LLM responses, retrieval results, and workflow contexts.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8089
+    description: Local development
+
+tags:
+  - name: Cache
+    description: Cache operations
+  - name: Health
+    description: Health check endpoints
+
+paths:
+  /api/v1/cache/{key}:
+    get:
+      summary: Get cached value
+      description: Retrieve a value from cache by key
+      operationId: getCacheValue
+      tags:
+        - Cache
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Cache key
+      responses:
+        '200':
+          description: Cache hit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CacheGetResponse'
+        '404':
+          description: Cache miss
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    put:
+      summary: Set cache value
+      description: Store a value in cache with optional TTL
+      operationId: setCacheValue
+      tags:
+        - Cache
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CacheSetRequest'
+      responses:
+        '200':
+          description: Value cached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CacheSetResponse'
+
+    delete:
+      summary: Delete cache value
+      description: Remove a value from cache
+      operationId: deleteCacheValue
+      tags:
+        - Cache
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Value deleted
+        '404':
+          description: Key not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/cache/invalidate:
+    post:
+      summary: Invalidate cache entries
+      description: Invalidate cache entries matching a pattern
+      operationId: invalidateCache
+      tags:
+        - Cache
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvalidateRequest'
+      responses:
+        '200':
+          description: Entries invalidated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvalidateResponse'
+
+  /api/v1/cache/stats:
+    get:
+      summary: Get cache statistics
+      description: Retrieve cache hit/miss statistics and memory usage
+      operationId: getCacheStats
+      tags:
+        - Cache
+      responses:
+        '200':
+          description: Cache statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CacheStatsResponse'
+
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  schemas:
+    CacheGetResponse:
+      type: object
+      required:
+        - key
+        - value
+        - hit
+      properties:
+        key:
+          type: string
+          example: "llm:query:hash123"
+        value:
+          type: object
+          description: The cached value
+          additionalProperties: true
+        hit:
+          type: boolean
+          example: true
+        ttl_remaining_seconds:
+          type: integer
+          description: Remaining time-to-live in seconds
+          example: 3456
+
+    CacheSetRequest:
+      type: object
+      required:
+        - value
+      properties:
+        value:
+          type: object
+          description: The value to cache
+          additionalProperties: true
+        ttl_seconds:
+          type: integer
+          description: Time-to-live in seconds (0 = no expiration)
+          minimum: 0
+          maximum: 86400
+          default: 3600
+          example: 3600
+
+    CacheSetResponse:
+      type: object
+      required:
+        - key
+        - cached
+      properties:
+        key:
+          type: string
+        cached:
+          type: boolean
+          example: true
+        expires_at:
+          type: string
+          format: date-time
+          description: When this cache entry will expire
+
+    InvalidateRequest:
+      type: object
+      required:
+        - pattern
+      properties:
+        pattern:
+          type: string
+          description: Pattern to match keys (supports wildcards)
+          example: "llm:query:*"
+
+    InvalidateResponse:
+      type: object
+      required:
+        - invalidated_count
+      properties:
+        invalidated_count:
+          type: integer
+          description: Number of entries invalidated
+          example: 42
+
+    CacheStatsResponse:
+      type: object
+      required:
+        - total_hits
+        - total_misses
+        - hit_rate
+      properties:
+        total_hits:
+          type: integer
+          description: Total cache hits since startup
+          example: 15432
+        total_misses:
+          type: integer
+          description: Total cache misses since startup
+          example: 3241
+        hit_rate:
+          type: number
+          format: float
+          description: Cache hit rate (0-1)
+          example: 0.826
+        total_keys:
+          type: integer
+          description: Current number of keys in cache
+          example: 1234
+        memory_usage_bytes:
+          type: integer
+          description: Approximate memory usage
+          example: 5242880
+        evictions:
+          type: integer
+          description: Number of evictions due to memory pressure
+          example: 56
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - degraded
+            - unhealthy
+        memory_usage_percentage:
+          type: number
+          format: float
+          description: Cache memory usage as percentage of limit

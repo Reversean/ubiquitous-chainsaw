@@ -1,0 +1,469 @@
+openapi: 3.1.0
+info:
+  title: Workflow Orchestrator API
+  description: |
+    Workflow Orchestrator manages multi-step task execution using state machine graphs.
+    Coordinates transitions between states and executes actions at each state.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8086
+    description: Local development
+
+tags:
+  - name: Workflows
+    description: Workflow definition management
+  - name: Execution
+    description: Workflow execution operations
+  - name: Health
+    description: Health check endpoints
+
+paths:
+  /api/v1/workflows:
+    post:
+      summary: Create a workflow definition
+      description: Define a new workflow as a state machine graph
+      operationId: createWorkflow
+      tags:
+        - Workflows
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWorkflowRequest'
+      responses:
+        '201':
+          description: Workflow created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowResponse'
+        '400':
+          description: Invalid workflow definition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    get:
+      summary: List workflows
+      operationId: listWorkflows
+      tags:
+        - Workflows
+      parameters:
+        - name: is_active
+          in: query
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: List of workflows
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowListResponse'
+
+  /api/v1/workflows/{workflow_id}:
+    get:
+      summary: Get workflow definition
+      operationId: getWorkflow
+      tags:
+        - Workflows
+      parameters:
+        - name: workflow_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Workflow definition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowResponse'
+        '404':
+          description: Workflow not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/workflows/{workflow_id}/execute:
+    post:
+      summary: Execute a workflow
+      description: Start execution of a workflow with given input context
+      operationId: executeWorkflow
+      tags:
+        - Execution
+      parameters:
+        - name: workflow_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/CorrelationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecuteWorkflowRequest'
+      responses:
+        '202':
+          description: Workflow execution started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/executions/{execution_id}:
+    get:
+      summary: Get execution status
+      description: Check status of a workflow execution
+      operationId: getExecutionStatus
+      tags:
+        - Execution
+      parameters:
+        - name: execution_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Execution status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionStatusResponse'
+
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  parameters:
+    CorrelationID:
+      name: X-Correlation-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    CreateWorkflowRequest:
+      type: object
+      required:
+        - name
+        - states
+        - transitions
+        - initial_state_id
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: "customer_analysis_workflow"
+        description:
+          type: string
+          example: "Analyze customer orders and provide recommendations"
+        states:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowState'
+          minItems: 1
+        transitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowTransition'
+        initial_state_id:
+          type: string
+          format: uuid
+          example: "bb0e8400-e29b-41d4-a716-446655440006"
+        max_transitions:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 100
+        timeout_seconds:
+          type: integer
+          minimum: 1
+          default: 300
+
+    WorkflowState:
+      type: object
+      required:
+        - id
+        - name
+        - state_type
+        - action_config
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "fetch_customer_data"
+        state_type:
+          type: string
+          enum:
+            - llm_query
+            - document_retrieval
+            - external_api
+            - conditional_branch
+            - final
+          example: "external_api"
+        action_config:
+          type: object
+          description: Configuration specific to state_type
+          additionalProperties: true
+          example:
+            api_endpoint: "/customers/{customer_id}/orders"
+            method: "GET"
+        is_final:
+          type: boolean
+          default: false
+
+    WorkflowTransition:
+      type: object
+      required:
+        - from_state_id
+        - to_state_id
+      properties:
+        from_state_id:
+          type: string
+          format: uuid
+        to_state_id:
+          type: string
+          format: uuid
+        condition_type:
+          type: string
+          enum:
+            - always
+            - json_path
+            - custom
+          default: "always"
+        condition_expr:
+          type: string
+          description: Condition expression (for conditional transitions)
+          example: "$.result.success == true"
+        priority:
+          type: integer
+          default: 0
+          description: Higher priority evaluated first
+
+    WorkflowResponse:
+      type: object
+      required:
+        - workflow_id
+        - name
+        - is_active
+      properties:
+        workflow_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        states:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowState'
+        transitions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowTransition'
+        initial_state_id:
+          type: string
+          format: uuid
+        max_transitions:
+          type: integer
+        timeout_seconds:
+          type: integer
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    WorkflowListResponse:
+      type: object
+      required:
+        - workflows
+        - total
+      properties:
+        workflows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowResponse'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    ExecuteWorkflowRequest:
+      type: object
+      properties:
+        input_context:
+          type: object
+          description: Initial context data for workflow execution
+          additionalProperties: true
+          example:
+            customer_id: "12345"
+            user_query: "Analyze recent orders"
+
+    ExecutionResponse:
+      type: object
+      required:
+        - execution_id
+        - workflow_id
+        - status
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        workflow_id:
+          type: string
+          format: uuid
+        correlation_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - running
+            - completed
+            - failed
+            - timeout
+          example: "running"
+        current_state_id:
+          type: string
+          format: uuid
+        started_at:
+          type: string
+          format: date-time
+
+    ExecutionStatusResponse:
+      type: object
+      required:
+        - execution_id
+        - status
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        workflow_id:
+          type: string
+          format: uuid
+        correlation_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - running
+            - completed
+            - failed
+            - timeout
+        current_state_id:
+          type: string
+          format: uuid
+        current_state_name:
+          type: string
+          example: "analyze_with_llm"
+        transition_count:
+          type: integer
+          example: 3
+        started_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+        execution_context:
+          type: object
+          description: Accumulated context from all executed states
+          additionalProperties: true
+        execution_log:
+          type: array
+          description: Log of state transitions
+          items:
+            type: object
+            properties:
+              state_id:
+                type: string
+                format: uuid
+              state_name:
+                type: string
+              timestamp:
+                type: string
+                format: date-time
+              result:
+                type: object
+                additionalProperties: true
+        error_message:
+          type: string
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        validation_errors:
+          type: array
+          items:
+            type: string
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - degraded
+            - unhealthy
+        database_connected:
+          type: boolean

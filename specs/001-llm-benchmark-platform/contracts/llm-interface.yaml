@@ -1,0 +1,221 @@
+openapi: 3.1.0
+info:
+  title: LLM Interface API
+  description: |
+    LLM Interface service handles communication with language models.
+    Supports both synchronous and streaming responses.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8081
+    description: Local development
+
+tags:
+  - name: LLM
+    description: Language model operations
+  - name: Health
+    description: Health check endpoints
+
+paths:
+  /api/v1/llm/generate:
+    post:
+      summary: Generate text response
+      description: |
+        Generate a text response from the LLM given a prompt and optional context.
+      operationId: generateResponse
+      tags:
+        - LLM
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateRequest'
+      responses:
+        '200':
+          description: Generated response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenerateResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: LLM service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/llm/generate/stream:
+    post:
+      summary: Generate text response with streaming
+      description: |
+        Generate a text response from the LLM with streaming output (SSE).
+      operationId: generateResponseStream
+      tags:
+        - LLM
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateRequest'
+      responses:
+        '200':
+          description: Streaming response
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Server-Sent Events stream
+
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  parameters:
+    CorrelationID:
+      name: X-Correlation-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Correlation ID for end-to-end tracing
+
+  schemas:
+    GenerateRequest:
+      type: object
+      required:
+        - prompt
+      properties:
+        prompt:
+          type: string
+          description: The prompt to send to the LLM
+          minLength: 1
+          maxLength: 50000
+          example: "Explain how electric cars work"
+        context:
+          type: array
+          description: Additional context from RAG retrieval (optional)
+          items:
+            type: string
+          maxItems: 10
+          example:
+            - "Electric vehicles use battery packs to store energy..."
+            - "The motor converts electrical energy to mechanical energy..."
+        system_prompt:
+          type: string
+          description: System prompt to guide LLM behavior (optional)
+          maxLength: 5000
+          example: "You are a helpful assistant that provides accurate technical explanations."
+        temperature:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 2
+          default: 0.7
+          description: Controls randomness in generation
+          example: 0.7
+        max_tokens:
+          type: integer
+          minimum: 1
+          maximum: 4096
+          default: 1024
+          description: Maximum number of tokens to generate
+          example: 1024
+        stop_sequences:
+          type: array
+          description: Sequences where generation should stop
+          items:
+            type: string
+          maxItems: 4
+          example:
+            - "\n\n"
+
+    GenerateResponse:
+      type: object
+      required:
+        - generated_text
+        - model
+      properties:
+        generated_text:
+          type: string
+          description: The generated response text
+          example: "Electric cars work by using electric motors powered by rechargeable batteries..."
+        model:
+          type: string
+          description: The LLM model used
+          example: "llama3.2"
+        tokens_used:
+          type: integer
+          description: Total tokens used (prompt + completion)
+          example: 342
+        generation_time_ms:
+          type: integer
+          description: Time taken to generate response in milliseconds
+          example: 1823
+        finish_reason:
+          type: string
+          enum:
+            - completed
+            - max_tokens
+            - stop_sequence
+            - timeout
+          description: Reason why generation stopped
+          example: "completed"
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          example: "llm_unavailable"
+        message:
+          type: string
+          example: "Failed to connect to LLM service"
+        retry_after_ms:
+          type: integer
+          description: Suggested retry delay in milliseconds
+          example: 5000
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - degraded
+            - unhealthy
+        llm_available:
+          type: boolean
+          description: Whether LLM service is available
+        model:
+          type: string
+          description: Current LLM model loaded

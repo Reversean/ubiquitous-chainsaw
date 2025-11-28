@@ -1,0 +1,207 @@
+openapi: 3.1.0
+info:
+  title: Intent Analyzer API
+  description: |
+    Intent Analyzer service analyzes user queries to determine the type of
+    processing required (simple query, RAG with documents, or multi-step workflow).
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8088
+    description: Local development
+
+tags:
+  - name: Analysis
+    description: Intent analysis operations
+  - name: Health
+    description: Health check endpoints
+
+paths:
+  /api/v1/analyze:
+    post:
+      summary: Analyze query intent
+      description: |
+        Analyze a user query to determine:
+        - Query type (simple, rag, workflow, batch)
+        - Required services and processing steps
+        - Suggested workflow if applicable
+      operationId: analyzeIntent
+      tags:
+        - Analysis
+      parameters:
+        - $ref: '#/components/parameters/CorrelationID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalyzeRequest'
+      responses:
+        '200':
+          description: Intent analysis result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyzeResponse'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /health:
+    get:
+      summary: Health check
+      operationId: healthCheck
+      tags:
+        - Health
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+components:
+  parameters:
+    CorrelationID:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    AnalyzeRequest:
+      type: object
+      required:
+        - query
+        - user_id
+      properties:
+        query:
+          type: string
+          description: The user's query text
+          minLength: 1
+          maxLength: 10000
+          example: "Analyze my last 10 orders and suggest improvements"
+        user_id:
+          type: string
+          example: "user123"
+        session_context:
+          type: object
+          description: Previous conversation context (optional)
+          additionalProperties: true
+        available_documents:
+          type: array
+          description: Documents available for this user
+          items:
+            type: object
+            properties:
+              document_id:
+                type: string
+                format: uuid
+              title:
+                type: string
+
+    AnalyzeResponse:
+      type: object
+      required:
+        - query_type
+        - processing_plan
+      properties:
+        query_type:
+          type: string
+          enum:
+            - simple
+            - rag
+            - workflow
+            - batch
+          description: Detected query type
+          example: "workflow"
+        processing_plan:
+          $ref: '#/components/schemas/ProcessingPlan'
+        confidence:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          description: Confidence in the intent classification
+          example: 0.92
+        reasoning:
+          type: string
+          description: Explanation of why this query type was chosen
+          example: "Query contains multi-step analysis request ('analyze' + 'suggest'), indicating workflow processing"
+
+    ProcessingPlan:
+      type: object
+      required:
+        - suggested_route
+      properties:
+        suggested_route:
+          type: string
+          enum:
+            - direct_llm
+            - llm_with_rag
+            - workflow_execution
+            - batch_job
+          example: "workflow_execution"
+        required_services:
+          type: array
+          description: Services needed for this query
+          items:
+            type: string
+          example:
+            - "external-integration"
+            - "llm-interface"
+        suggested_workflow_id:
+          type: string
+          format: uuid
+          description: Pre-defined workflow that matches this query pattern
+        document_search_required:
+          type: boolean
+          description: Whether document retrieval is needed
+          example: false
+        priority:
+          type: string
+          enum:
+            - low
+            - normal
+            - high
+          default: "normal"
+          description: Suggested processing priority
+        estimated_complexity:
+          type: string
+          enum:
+            - simple
+            - moderate
+            - complex
+          description: Estimated processing complexity
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - healthy
+            - degraded
+            - unhealthy
+        llm_available:
+          type: boolean
+          description: Whether LLM service is available for intent analysis
